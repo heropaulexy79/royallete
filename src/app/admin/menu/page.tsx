@@ -133,7 +133,7 @@ export default function MenuManagement() {
   // Custom Category State
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [customCategoryInput, setCustomCategoryInput] = useState('');
-  const [dbCategories, setDbCategories] = useState<{ id: string; name: string; image_url?: string; tag?: string }[]>(() => {
+  const [dbCategories, setDbCategories] = useState<{ id: string; name: string; image_url?: string; tag?: string; is_deleted?: boolean }[]>(() => {
     if (typeof window !== 'undefined') {
       try {
         const cached = localStorage.getItem('deskilz_categories_cache');
@@ -147,6 +147,11 @@ export default function MenuManagement() {
     }
     return [];
   });
+
+  // Delete Category Confirmation State
+  const [categoryToDelete, setCategoryToDelete] = useState<string | null>(null);
+  const [deleteCategoryItems, setDeleteCategoryItems] = useState(false);
+  const [deletingCategory, setDeletingCategory] = useState(false);
 
   // Category Banner Image Modal State
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -197,6 +202,7 @@ export default function MenuManagement() {
         name: (doc.data().name as string) || doc.id,
         image_url: doc.data().image_url as string | undefined,
         tag: doc.data().tag as string | undefined,
+        is_deleted: doc.data().is_deleted === true,
       })).filter(c => Boolean(c.name));
       setDbCategories(cats);
       try {
@@ -275,6 +281,7 @@ export default function MenuManagement() {
       const catSlug = finalCategory.toLowerCase().replace(/[^a-z0-9]/g, '_');
       await setDoc(doc(db, 'custom_categories', catSlug), {
         name: finalCategory,
+        is_deleted: false,
         created_at: new Date().toISOString(),
       }, { merge: true });
 
@@ -554,14 +561,88 @@ export default function MenuManagement() {
     }
   };
 
-  // Combine preset categories with any existing dynamic categories from items & database
+  const confirmDeleteCategory = async () => {
+    if (!categoryToDelete) return;
+    const targetName = categoryToDelete;
+    const shouldDeleteItems = deleteCategoryItems;
+    setDeletingCategory(true);
+
+    try {
+      const slug = targetName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const matchingDocs = dbCategories.filter(
+        (c) => c.name.toLowerCase() === targetName.toLowerCase()
+      );
+      const isPreset = CATEGORY_PRESETS.some(
+        (p) => p.toLowerCase() === targetName.toLowerCase()
+      );
+      const itemsInCat = items.filter(
+        (i) => i.category?.toLowerCase() === targetName.toLowerCase()
+      );
+
+      // 1. Optionally delete all menu items in this category
+      if (shouldDeleteItems && itemsInCat.length > 0) {
+        await Promise.all(
+          itemsInCat
+            .filter((i) => !i.id.startsWith('seed-') && !i.id.startsWith('cat-'))
+            .map((i) => deleteDoc(doc(db, 'foodItems', i.id)))
+        );
+        setItems((prev) => {
+          const next = prev.filter(
+            (i) => i.category?.toLowerCase() !== targetName.toLowerCase()
+          );
+          saveMenuCache(next);
+          return next;
+        });
+      }
+
+      // 2. Remove custom category doc if no preset/items remain, otherwise mark is_deleted: true so it stays hidden everywhere
+      const willHaveRemainingItems = !shouldDeleteItems && itemsInCat.length > 0;
+      if (!isPreset && !willHaveRemainingItems) {
+        const docIdsToDelete = Array.from(
+          new Set([slug, ...matchingDocs.map((d) => d.id)])
+        );
+        await Promise.all(
+          docIdsToDelete.map((docId) =>
+            deleteDoc(doc(db, 'custom_categories', docId)).catch(() => {})
+          )
+        );
+      } else {
+        await setDoc(
+          doc(db, 'custom_categories', matchingDocs[0]?.id || slug),
+          {
+            name: targetName,
+            is_deleted: true,
+            updated_at: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
+
+      if (selectedCategory.toLowerCase() === targetName.toLowerCase()) {
+        setSelectedCategory('All');
+      }
+      setIsCategoryModalOpen(false);
+      setCategoryToDelete(null);
+      setDeleteCategoryItems(false);
+    } catch (err) {
+      console.error('Failed to delete category:', err);
+      alert('Failed to delete category. Please check your connection and try again.');
+    } finally {
+      setDeletingCategory(false);
+    }
+  };
+
+  // Combine preset categories with any existing dynamic categories from items & database, excluding deleted ones
+  const deletedCategorySet = new Set(
+    dbCategories.filter((c) => c.is_deleted).map((c) => c.name.toLowerCase())
+  );
   const allExistingCategories = Array.from(
     new Set([
       ...CATEGORY_PRESETS,
-      ...dbCategories.map(c => c.name),
-      ...items.map(item => item.category).filter(Boolean)
+      ...dbCategories.filter((c) => !c.is_deleted).map((c) => c.name),
+      ...items.map((item) => item.category).filter(Boolean),
     ])
-  );
+  ).filter((cat) => !deletedCategorySet.has(cat.toLowerCase()));
 
   // Filter and sort items by category and order_index
   const filteredItems = items
@@ -657,13 +738,25 @@ export default function MenuManagement() {
                   </span>
                 </button>
                 {cat !== 'All' && cat !== 'Featured' && (
-                  <button
-                    onClick={() => openCategoryModal(cat)}
-                    title={`Change cover picture for "${cat}"`}
-                    className="p-1 rounded-lg text-stone-400 hover:text-brand-primary hover:bg-[#fdf8f3] border border-transparent hover:border-[#ede5da] transition-all cursor-pointer"
-                  >
-                    <ImageIcon size={13} />
-                  </button>
+                  <>
+                    <button
+                      onClick={() => openCategoryModal(cat)}
+                      title={`Change cover picture for "${cat}"`}
+                      className="p-1 rounded-lg text-stone-400 hover:text-brand-primary hover:bg-[#fdf8f3] border border-transparent hover:border-[#ede5da] transition-all cursor-pointer"
+                    >
+                      <ImageIcon size={13} />
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCategoryToDelete(cat);
+                        setDeleteCategoryItems(false);
+                      }}
+                      title={`Delete category "${cat}"`}
+                      className="p-1 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200 transition-all cursor-pointer"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </>
                 )}
               </div>
             ))}
@@ -800,23 +893,112 @@ export default function MenuManagement() {
                     )}
                   </div>
 
-                  <div className="flex gap-3 justify-end pt-4 border-t border-[#ede5da]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#ede5da]">
                     <button
                       type="button"
-                      onClick={() => setIsCategoryModalOpen(false)}
-                      className="px-5 py-2.5 rounded-xl font-bold text-[#7a6655] hover:bg-[#fdf8f3] text-sm"
+                      onClick={() => {
+                        setCategoryToDelete(editingCategory.name);
+                        setDeleteCategoryItems(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-red-600 bg-red-50 hover:bg-red-100 text-xs transition-colors cursor-pointer"
                     >
-                      Cancel
+                      <Trash2 size={14} /> Delete Category
                     </button>
-                    <button
-                      type="submit"
-                      disabled={savingCategoryMeta}
-                      className="btn-primary py-2.5 px-6 rounded-xl text-sm font-bold shadow-md cursor-pointer disabled:opacity-50"
-                    >
-                      {savingCategoryMeta ? 'Saving...' : 'Save Category Cover'}
-                    </button>
+                    <div className="flex gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setIsCategoryModalOpen(false)}
+                        className="px-5 py-2.5 rounded-xl font-bold text-[#7a6655] hover:bg-[#fdf8f3] text-sm cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingCategoryMeta}
+                        className="btn-primary py-2.5 px-6 rounded-xl text-sm font-bold shadow-md cursor-pointer disabled:opacity-50"
+                      >
+                        {savingCategoryMeta ? 'Saving...' : 'Save Category Cover'}
+                      </button>
+                    </div>
                   </div>
                 </form>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Modal: Confirm Category Deletion */}
+        <AnimatePresence>
+          {categoryToDelete && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#ede5da] space-y-4"
+              >
+                <div className="flex items-center gap-3 text-red-600">
+                  <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center flex-shrink-0">
+                    <Trash2 size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-black text-brand-dark">Delete Category</h3>
+                    <p className="text-xs text-stone-500">Remove &ldquo;{categoryToDelete}&rdquo; from website &amp; admin</p>
+                  </div>
+                </div>
+
+                {(() => {
+                  const countInCat = items.filter(
+                    (i) => i.category?.toLowerCase() === categoryToDelete.toLowerCase()
+                  ).length;
+                  return (
+                    <>
+                      <p className="text-sm text-stone-600 leading-relaxed">
+                        Are you sure you want to delete the category <strong>&ldquo;{categoryToDelete}&rdquo;</strong>?
+                        It will immediately be removed from the Homepage, Menu page, and Admin filter bar.
+                      </p>
+
+                      {countInCat > 0 && (
+                        <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-red-50/70 border border-red-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={deleteCategoryItems}
+                            onChange={(e) => setDeleteCategoryItems(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 accent-red-600 rounded cursor-pointer"
+                          />
+                          <span className="text-xs text-red-900 leading-snug">
+                            <strong>Also permanently delete the {countInCat} {countInCat === 1 ? 'item' : 'items'}</strong> in this category.
+                            <span className="block text-[11px] text-red-700/80 mt-0.5">
+                              Leave unchecked to keep the items saved in your database while hiding this category.
+                            </span>
+                          </span>
+                        </label>
+                      )}
+                    </>
+                  );
+                })()}
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={deletingCategory}
+                    onClick={() => {
+                      setCategoryToDelete(null);
+                      setDeleteCategoryItems(false);
+                    }}
+                    className="px-4 py-2.5 rounded-xl font-bold text-stone-600 hover:bg-stone-100 text-sm cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingCategory}
+                    onClick={confirmDeleteCategory}
+                    className="px-5 py-2.5 rounded-xl font-bold bg-red-600 hover:bg-red-700 text-white text-sm shadow-md disabled:opacity-50 cursor-pointer"
+                  >
+                    {deletingCategory ? 'Deleting...' : 'Delete Category'}
+                  </button>
+                </div>
               </motion.div>
             </div>
           )}

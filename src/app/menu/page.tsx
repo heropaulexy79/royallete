@@ -6,12 +6,13 @@ import { fetchServerMenuData } from '@/lib/serverFeatured';
 export const revalidate = 30;
 
 export default async function MenuPage() {
-  const { items, categories } = await fetchServerMenuData();
+  const { items, categories, deletedCategories } = await fetchServerMenuData();
 
   return (
     <MenuClient
       initialItems={items}
       initialCategories={categories}
+      initialDeletedCategories={deletedCategories}
     />
   );
 }

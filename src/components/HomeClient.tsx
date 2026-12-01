@@ -157,7 +157,7 @@ export default function HomeClient({
   initialReviews = [],
 }: {
   initialFeatured?: FoodItem[];
-  initialCategories?: { name: string; image_url?: string; tag?: string }[];
+  initialCategories?: { name: string; image_url?: string; tag?: string; is_deleted?: boolean }[];
   initialReviews?: Review[];
 }) {
   const { cart, addToCart } = useCart();
@@ -166,7 +166,7 @@ export default function HomeClient({
     return loadMenuCache();
   });
   const [featuredItems, setFeaturedItems] = useState<FoodItem[]>(initialFeatured);
-  const [customCategories, setCustomCategories] = useState<{ name: string; image_url?: string; tag?: string }[]>(initialCategories);
+  const [customCategories, setCustomCategories] = useState<{ name: string; image_url?: string; tag?: string; is_deleted?: boolean }[]>(initialCategories);
   const [approvedReviews, setApprovedReviews] = useState<Review[]>(initialReviews);
   const [popupTriggerItem, setPopupTriggerItem] = useState<FoodItem | null>(null);
   const [popupRecs, setPopupRecs] = useState<FoodItem[]>([]);
@@ -253,6 +253,7 @@ export default function HomeClient({
           name: (doc.data().name as string) || doc.id,
           image_url: doc.data().image_url as string | undefined,
           tag: doc.data().tag as string | undefined,
+          is_deleted: doc.data().is_deleted === true,
         })).filter((c) => Boolean(c.name));
         setCustomCategories(cats);
         try {
@@ -289,10 +290,18 @@ export default function HomeClient({
 
   // Compute dynamic category tiles combining approved presets, custom categories, and any items in database
   const categoryTiles = React.useMemo(() => {
-    const categorySet = new Set<string>(BASE_APPROVED_CATEGORIES);
-    customCategories.forEach((c) => categorySet.add(c.name));
+    const deletedSet = new Set<string>(
+      customCategories.filter((c) => c.is_deleted).map((c) => c.name.toLowerCase())
+    );
+    const categorySet = new Set<string>();
+    BASE_APPROVED_CATEGORIES.forEach((c) => {
+      if (!deletedSet.has(c.toLowerCase())) categorySet.add(c);
+    });
+    customCategories.forEach((c) => {
+      if (!c.is_deleted && !deletedSet.has(c.name.toLowerCase())) categorySet.add(c.name);
+    });
     allItems.forEach((i) => {
-      if (i.category) categorySet.add(i.category);
+      if (i.category && !deletedSet.has(i.category.toLowerCase())) categorySet.add(i.category);
     });
 
     const customMetaMap = new Map<string, { image_url?: string; tag?: string }>();

@@ -27,6 +27,7 @@ export interface ServerCategory {
   name: string;
   image_url?: string;
   tag?: string;
+  is_deleted?: boolean;
 }
 
 /**
@@ -61,6 +62,7 @@ export async function fetchServerCategories(): Promise<ServerCategory[]> {
           name: f.name?.stringValue || id,
           image_url: f.image_url?.stringValue || undefined,
           tag: f.tag?.stringValue || undefined,
+          is_deleted: f.is_deleted?.booleanValue === true,
         };
       })
       .filter((c) => Boolean(c.name));
@@ -259,6 +261,7 @@ async function fetchServerCategoryItems(category: string): Promise<FoodItem[]> {
 export async function fetchServerMenuData(initialCategory?: string): Promise<{
   items: FoodItem[];
   categories: string[];
+  deletedCategories: string[];
 }> {
   const targetCategory =
     initialCategory && initialCategory !== 'All' ? initialCategory : 'Shawarma';
@@ -284,7 +287,8 @@ export async function fetchServerMenuData(initialCategory?: string): Promise<{
 
   return {
     items: mergedItems,
-    categories: serverCategories.map((c) => c.name),
+    categories: serverCategories.filter((c) => !c.is_deleted).map((c) => c.name),
+    deletedCategories: serverCategories.filter((c) => c.is_deleted).map((c) => c.name),
   };
 }
 

@@ -134,10 +134,12 @@ function FoodCard({ item, onAdd }: { item: FoodItem; onAdd: (item: FoodItem, qty
 function MenuInner({
   initialItems = [],
   initialCategories = [],
+  initialDeletedCategories = [],
   initialCategoryParam,
 }: {
   initialItems?: FoodItem[];
   initialCategories?: string[];
+  initialDeletedCategories?: string[];
   initialCategoryParam?: string;
 }) {
   const { cart, addToCart } = useCart();
@@ -147,6 +149,7 @@ function MenuInner({
 
   const [items, setItems] = useState<FoodItem[]>(initialItems);
   const [dbCategories, setDbCategories] = useState<string[]>(initialCategories);
+  const [deletedCategories, setDeletedCategories] = useState<string[]>(initialDeletedCategories);
   const [loading, setLoading] = useState(initialItems.length === 0);
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
   const [searchTerm, setSearchTerm] = useState('');
@@ -218,8 +221,20 @@ function MenuInner({
     const unsubCats = onSnapshot(
       catQuery,
       (snapshot) => {
-        const cats = snapshot.docs.map((doc) => doc.data().name as string).filter(Boolean);
-        setDbCategories(cats);
+        const activeCats: string[] = [];
+        const hiddenCats: string[] = [];
+        snapshot.docs.forEach((doc) => {
+          const data = doc.data();
+          const name = (data.name as string) || doc.id;
+          if (!name) return;
+          if (data.is_deleted === true) {
+            hiddenCats.push(name);
+          } else {
+            activeCats.push(name);
+          }
+        });
+        setDbCategories(activeCats);
+        setDeletedCategories(hiddenCats);
       },
       (err) => {
         console.warn('Category listener error in menu:', err);
@@ -286,10 +301,12 @@ function MenuInner({
   }, [cart, items]);
 
   const categories = useMemo(() => {
+    const deletedSet = new Set(deletedCategories.map((c) => c.toLowerCase()));
     const itemCats = items.map((i) => i.category).filter(Boolean);
-    const combined = Array.from(new Set([...APPROVED_CATEGORIES, ...dbCategories, ...itemCats]));
+    const combined = Array.from(new Set([...APPROVED_CATEGORIES, ...dbCategories, ...itemCats]))
+      .filter((c) => !deletedSet.has(c.toLowerCase()));
     return ['All', ...combined];
-  }, [items, dbCategories]);
+  }, [items, dbCategories, deletedCategories]);
 
   // Group items by category for carousels
   const categoryGroups = useMemo(() => {
@@ -524,10 +541,12 @@ function MenuInner({
 export default function MenuClient({
   initialItems = [],
   initialCategories = [],
+  initialDeletedCategories = [],
   initialCategoryParam,
 }: {
   initialItems?: FoodItem[];
   initialCategories?: string[];
+  initialDeletedCategories?: string[];
   initialCategoryParam?: string;
 }) {
   return (
@@ -541,6 +560,7 @@ export default function MenuClient({
       <MenuInner
         initialItems={initialItems}
         initialCategories={initialCategories}
+        initialDeletedCategories={initialDeletedCategories}
         initialCategoryParam={initialCategoryParam}
       />
     </Suspense>
