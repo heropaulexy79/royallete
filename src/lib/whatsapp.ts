@@ -45,7 +45,6 @@ export function formatWhatsAppMessage({
   orderId,
   orderNumber,
   orderCode,
-  receiptUrl,
   customerName,
   phone,
   orderNotes,
@@ -71,9 +70,6 @@ export function formatWhatsAppMessage({
     ? `#${orderCode}`
     : formatOrderRef(orderNumber, orderId);
   const notesString = safeNotes ? `\n📝 *Notes:* ${safeNotes}` : '';
-  const receiptSection = receiptUrl
-    ? `\n🧾 *View Branded Receipt (with photos):*\n${receiptUrl}\n`
-    : '';
 
   return (
     `🧾 *DÉSKILZ OFFICIAL ORDER RECEIPT*\n` +
@@ -84,8 +80,8 @@ export function formatWhatsAppMessage({
     `📋 *Verified Order Items:*\n${itemList}\n\n` +
     `💰 *Verified Total:* *₦${totalPrice.toLocaleString()}*` +
     `${notesString}\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━━` +
-    `${receiptSection}`
+    `━━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `✅ _Prices & total verified by Déskilz Restaurant_`
   );
 }
 

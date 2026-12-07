@@ -31,6 +31,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp, getDocs, query, where, doc, runTransaction, orderBy, limit as firestoreLimit } from 'firebase/firestore';
 import { generateWhatsAppUrl, formatOrderRef, RESTAURANT_WHATSAPP_NUMBER } from '@/lib/whatsapp';
+import { shareReceiptImageNative } from '@/lib/receiptCanvas';
 import { buildCoPurchaseMap, CoPurchaseMap } from '@/lib/recommendations';
 import { loadMenuIndexedDB } from '@/lib/menuCache';
 
@@ -391,13 +392,12 @@ export default function CartPage() {
       const receiptUrl: string | undefined = data.receiptUrl;
       const createdAt: string | undefined = data.createdAt;
 
-      // 2. Build the WhatsApp message containing the verified receipt + branded photo receipt link
+      // 2. Build the WhatsApp text receipt (no link) as fallback
       const whatsappUrl = generateWhatsAppUrl(
         {
           orderId,
           orderNumber,
           orderCode,
-          receiptUrl,
           customerName,
           phone: customerPhone,
           items: verifiedItems,
@@ -419,7 +419,20 @@ export default function CartPage() {
         whatsappUrl,
       });
 
-      window.open(whatsappUrl, '_blank');
+      // 3. Try sending the actual branded PNG receipt image directly via native share (WhatsApp on mobile)
+      const sharedImage = await shareReceiptImageNative({
+        orderCode: orderCode || formatOrderRef(orderNumber, orderId).replace('#', ''),
+        customerName,
+        phone: customerPhone,
+        items: verifiedItems,
+        totalPrice: verifiedTotalPrice,
+        createdAt,
+      });
+
+      // If device/browser doesn't support direct image file sharing (e.g. desktop), open WhatsApp with the full formatted text receipt
+      if (!sharedImage) {
+        window.open(whatsappUrl, '_blank');
+      }
     } catch (err) {
       console.error('Server order validation failed, falling back:', err);
       alert('Network issue while verifying your order. Please check your connection and try again.');
