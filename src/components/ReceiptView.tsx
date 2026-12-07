@@ -275,3 +275,4 @@ export default function ReceiptView({ order, whatsappUrl, compact = false }: Rec
     </div>
   );
 }
+

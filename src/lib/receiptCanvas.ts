@@ -366,3 +366,4 @@ export async function shareReceiptImageNative(data: BrandedReceiptData): Promise
     return false;
   }
 }
+
