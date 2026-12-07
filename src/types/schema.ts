@@ -58,6 +58,7 @@ export interface FoodItem {
 export interface OrderItem {
   food_item_id: string;
   name: string;
+  size?: string;
   quantity: number;
   price: number;
   image_url?: string;
@@ -67,6 +68,8 @@ export interface OrderItem {
 export interface Order {
   id?: string;
   order_number?: number;
+  order_code?: string;
+  verified?: boolean;
   customer_name: string;
   phone: string;
   order_notes?: string;

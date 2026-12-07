@@ -5,6 +5,8 @@ export const RESTAURANT_WHATSAPP_NUMBER = process.env.NEXT_PUBLIC_WHATSAPP_NUMBE
 export interface WhatsAppOrderDetails {
   orderId?: string;
   orderNumber?: number;
+  orderCode?: string;
+  receiptUrl?: string;
   customerName: string;
   phone: string;
   orderNotes?: string;
@@ -41,6 +43,9 @@ export function computeOrderChecksum(items: OrderItem[], totalPrice: number): st
 
 export function formatWhatsAppMessage({
   orderId,
+  orderNumber,
+  orderCode,
+  receiptUrl,
   customerName,
   phone,
   orderNotes,
@@ -53,24 +58,34 @@ export function formatWhatsAppMessage({
   const safeNotes = orderNotes ? orderNotes.replace(/[\r\n\*\_\~\`]/g, ' ').trim() : '';
 
   const itemList = items
-    .map(
-      (item) =>
-        `  • *${item.quantity}x ${item.name}* — ₦${(item.price * item.quantity).toLocaleString()}`
-    )
+    .map((item) => {
+      const sizeLabel = item.size && !item.name.toLowerCase().includes(item.size.toLowerCase())
+        ? ` (${item.size})`
+        : '';
+      const lineTotal = item.price * item.quantity;
+      return `  • *${item.quantity}x ${item.name}${sizeLabel}* — ₦${item.price.toLocaleString()} each = *₦${lineTotal.toLocaleString()}*`;
+    })
     .join('\n');
 
-  const shortRef = orderId ? orderId.slice(-6).toUpperCase() : 'N/A';
+  const displayRef = orderCode
+    ? `#${orderCode}`
+    : formatOrderRef(orderNumber, orderId);
   const notesString = safeNotes ? `\n📝 *Notes:* ${safeNotes}` : '';
+  const receiptSection = receiptUrl
+    ? `\n🧾 *View Branded Receipt (with photos):*\n${receiptUrl}\n`
+    : '';
 
   return (
-    `🍽️ *NEW PICKUP ORDER*\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `📋 *Order Items:*\n${itemList}\n\n` +
-    `💰 *Total:* ₦${totalPrice.toLocaleString()}\n` +
-    `👤 *Name:* ${safeName}\n` +
-    `📞 *Phone:* ${safePhone}` +
-    `${notesString}\n\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━━\n`
+    `🧾 *DÉSKILZ OFFICIAL ORDER RECEIPT*\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `🆔 *Order ID:* ${displayRef}\n` +
+    `👤 *Customer:* ${safeName}\n` +
+    `📞 *Phone:* ${safePhone}\n\n` +
+    `📋 *Verified Order Items:*\n${itemList}\n\n` +
+    `💰 *Verified Total:* *₦${totalPrice.toLocaleString()}*` +
+    `${notesString}\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━━` +
+    `${receiptSection}`
   );
 }
 

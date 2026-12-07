@@ -3,9 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import { useCart } from '@/context/CartContext';
-import { FoodItem } from '@/types/schema';
+import { FoodItem, Order, OrderItem } from '@/types/schema';
 import { APPROVED_CATALOGUE } from '@/data/approvedCatalogue';
 import FrequentlyBoughtTogether from '@/components/FrequentlyBoughtTogether';
+import ReceiptView from '@/components/ReceiptView';
 import { useFeatureSettings } from '@/context/FeatureSettingsContext';
 import {
   Trash2,
@@ -44,15 +45,23 @@ const RATING_LABELS: Record<number, string> = {
 function OrderConfirmed({
   orderId,
   orderNumber,
+  orderCode,
   customerName,
   customerPhone,
+  items,
+  totalPrice,
+  createdAt,
   whatsappUrl,
   restaurantNumber,
 }: {
   orderId: string;
   orderNumber?: number;
+  orderCode?: string;
   customerName?: string;
   customerPhone?: string;
+  items: OrderItem[];
+  totalPrice: number;
+  createdAt?: string;
   whatsappUrl: string;
   restaurantNumber?: string;
 }) {
@@ -97,32 +106,37 @@ function OrderConfirmed({
     }
   };
 
+  const receiptOrder: Order & { created_at_iso?: string } = {
+    id: orderId,
+    order_number: orderNumber,
+    order_code: orderCode,
+    verified: true,
+    customer_name: customerName || 'Customer',
+    phone: customerPhone || '',
+    items,
+    total_price: totalPrice,
+    status: 'pending',
+    payment_method: 'whatsapp',
+    created_at_iso: createdAt,
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
-      className="max-w-md mx-auto py-12 sm:py-16 text-center px-4"
+      className="max-w-lg mx-auto py-8 sm:py-12 text-center px-4"
     >
-      <div className="w-20 h-20 sm:w-24 sm:h-24 bg-[#25D366]/15 text-[#25D366] rounded-full flex items-center justify-center mx-auto mb-5 shadow-xl shadow-[#25D366]/10">
-        <CheckCircle2 size={48} />
+      <div className="w-16 h-16 sm:w-20 sm:h-20 bg-[#25D366]/15 text-[#25D366] rounded-full flex items-center justify-center mx-auto mb-4 shadow-xl shadow-[#25D366]/10">
+        <CheckCircle2 size={40} />
       </div>
-      <h2 className="text-2xl sm:text-3xl font-black text-brand-dark mb-2">Order Sent to WhatsApp! 🎉</h2>
+      <h2 className="text-2xl sm:text-3xl font-black text-brand-dark mb-1">Order Receipt Ready! 🎉</h2>
+      <p className="text-xs sm:text-sm text-stone-500 mb-5 max-w-sm mx-auto">
+        Your server-verified receipt has been prepared for WhatsApp (+{restaurantNumber || RESTAURANT_WHATSAPP_NUMBER}). Tap below if WhatsApp didn&apos;t open automatically.
+      </p>
 
-      <div className="bg-white rounded-2xl border border-[#ede5da] shadow-sm p-5 mb-6 text-left space-y-3">
-        <div className="flex justify-between items-center border-b border-[#ede5da] pb-3">
-          <span className="text-xs font-bold text-stone-400 uppercase tracking-wider">Order Ref</span>
-          <span className="font-mono font-bold text-brand-dark text-sm">
-            {orderNumber !== undefined
-              ? formatOrderRef(orderNumber, orderId)
-              : orderId.startsWith('pending-')
-              ? 'Assigning...'
-              : formatOrderRef(undefined, orderId)}
-          </span>
-        </div>
-        <div className="flex justify-between items-center border-b border-[#ede5da] pb-3">
-          <span className="text-xs font-bold text-stone-400 uppercase tracking-wider">Déskilz Restaurant</span>
-          <span className="font-bold text-stone-700 text-sm">+{restaurantNumber || RESTAURANT_WHATSAPP_NUMBER}</span>
-        </div>
+      {/* Branded Receipt with Actual Website Product Images + Share Image / Download PNG */}
+      <div className="mb-6">
+        <ReceiptView order={receiptOrder} whatsappUrl={whatsappUrl} compact />
       </div>
 
       {/* Inline Review Form */}
@@ -230,6 +244,14 @@ function OrderConfirmed({
       )}
 
       <div className="flex flex-col gap-3">
+        <a
+          href={whatsappUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="h-12 bg-[#25D366] hover:bg-[#20bd5a] text-white font-extrabold rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition-all hover:scale-[1.01] text-sm"
+        >
+          <MessageSquare size={18} /> Open WhatsApp &amp; Send Receipt
+        </a>
         <Link
           href="/"
           className="h-12 bg-brand-primary hover:bg-[#c4131e] text-white font-extrabold rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-red-600/25 transition-all hover:scale-[1.01] text-sm"
@@ -258,8 +280,12 @@ export default function CartPage() {
   const [orderComplete, setOrderComplete] = useState<{
     id: string;
     orderNumber?: number;
+    orderCode?: string;
     customerName: string;
     customerPhone: string;
+    items: OrderItem[];
+    totalPrice: number;
+    createdAt?: string;
     whatsappUrl: string;
   } | null>(null);
   const [allItems, setAllItems] = useState<FoodItem[]>([]);
@@ -315,7 +341,7 @@ export default function CartPage() {
     fetchCoPurchaseHistory();
   }, []);
 
-  const handleSendOrder = (e: React.FormEvent) => {
+  const handleSendOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.phone.trim()) {
       alert('Please enter your name and phone number so the restaurant can confirm your order.');
@@ -326,87 +352,80 @@ export default function CartPage() {
       return;
     }
 
+    setLoading(true);
     const customerName = formData.name.trim();
     const customerPhone = formData.phone.trim();
     const cartSnapshot = [...cart];
-    const tempOrderId = 'pending-' + Date.now().toString(36);
-
-    // Compute verified price synchronously
-    const verifiedTotalPrice = cartSnapshot.reduce((sum, item) => {
-      const match = allItems.find((d) => d.id === item.food_item_id) ||
-                    APPROVED_CATALOGUE.find((d) => d.name === item.name);
-      const truePrice = match?.price ?? item.price;
-      return sum + truePrice * item.quantity;
-    }, 0);
-
     const targetWhatsAppNumber = settings.whatsapp_number || RESTAURANT_WHATSAPP_NUMBER;
 
-    const whatsappUrl = generateWhatsAppUrl(
-      {
-        orderId: tempOrderId,
-        customerName,
-        phone: customerPhone,
-        items: cartSnapshot,
-        totalPrice: verifiedTotalPrice,
-      },
-      targetWhatsAppNumber
-    );
-
-    // 1. Respond IMMEDIATELY (0ms): open WhatsApp synchronously inside the tap gesture & show confirmation
-    window.open(whatsappUrl, '_blank');
-    clearCart();
-    setOrderComplete({
-      id: tempOrderId,
-      customerName,
-      customerPhone,
-      whatsappUrl,
-    });
-    setLoading(false);
-
-    // 2. Persist order & assign sequential ascending Order Ref (#0001, #0002...) in the background
-    (async () => {
-      let orderNumber: number | undefined;
-      try {
-        try {
-          const counterRef = doc(db, 'counters', 'orders');
-          orderNumber = await runTransaction(db, async (tx) => {
-            const snap = await tx.get(counterRef);
-            const current = snap.exists() ? Number(snap.data()?.current) || 0 : 0;
-            const next = current + 1;
-            tx.set(counterRef, { current: next, updated_at: serverTimestamp() }, { merge: true });
-            return next;
-          });
-        } catch (counterErr) {
-          console.warn('Order counter transaction fallback:', counterErr);
-        }
-
-        const orderData = {
-          ...(orderNumber !== undefined ? { order_number: orderNumber } : {}),
-          customer_name: customerName.slice(0, 80),
-          phone: customerPhone.slice(0, 25),
+    try {
+      // 1. Validate all prices, quantities, sizes & totals on the server and generate a unique Order ID
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName,
+          phone: customerPhone,
           items: cartSnapshot.map((i) => ({
             food_item_id: i.food_item_id,
-            name: i.name.slice(0, 100),
-            price: Number(i.price) || 0,
-            quantity: Math.max(1, Math.min(99, Number(i.quantity) || 1)),
-            image_url: i.image_url || '',
+            name: i.name,
+            quantity: i.quantity,
           })),
-          total_price: verifiedTotalPrice,
-          status: 'pending' as const,
-          payment_method: 'whatsapp' as const,
-          created_at: serverTimestamp(),
-        };
-        const docRef = await addDoc(collection(db, 'orders'), orderData);
-        setOrderComplete((prev) =>
-          prev ? { ...prev, id: docRef.id, orderNumber } : prev
-        );
-      } catch (error) {
-        console.warn('Firestore background order save fallback:', error);
-        setOrderComplete((prev) =>
-          prev ? { ...prev, id: 'ord-' + Date.now().toString(36) } : prev
-        );
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        alert(data?.error || 'Could not validate your order. Please try again.');
+        setLoading(false);
+        return;
       }
-    })();
+
+      const verifiedItems: OrderItem[] = Array.isArray(data.items) ? data.items : cartSnapshot;
+      const verifiedTotalPrice: number =
+        typeof data.verifiedTotalPrice === 'number' ? data.verifiedTotalPrice : totalPrice;
+      const orderId: string = data.orderId || 'ord-' + Date.now().toString(36);
+      const orderNumber: number | undefined = data.orderNumber;
+      const orderCode: string | undefined = data.orderCode;
+      const receiptUrl: string | undefined = data.receiptUrl;
+      const createdAt: string | undefined = data.createdAt;
+
+      // 2. Build the WhatsApp message containing the verified receipt + branded photo receipt link
+      const whatsappUrl = generateWhatsAppUrl(
+        {
+          orderId,
+          orderNumber,
+          orderCode,
+          receiptUrl,
+          customerName,
+          phone: customerPhone,
+          items: verifiedItems,
+          totalPrice: verifiedTotalPrice,
+        },
+        targetWhatsAppNumber
+      );
+
+      clearCart();
+      setOrderComplete({
+        id: orderId,
+        orderNumber,
+        orderCode,
+        customerName,
+        customerPhone,
+        items: verifiedItems,
+        totalPrice: verifiedTotalPrice,
+        createdAt,
+        whatsappUrl,
+      });
+
+      window.open(whatsappUrl, '_blank');
+    } catch (err) {
+      console.error('Server order validation failed, falling back:', err);
+      alert('Network issue while verifying your order. Please check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Empty cart state
@@ -438,8 +457,12 @@ export default function CartPage() {
         <OrderConfirmed
           orderId={orderComplete.id}
           orderNumber={orderComplete.orderNumber}
+          orderCode={orderComplete.orderCode}
           customerName={orderComplete.customerName}
           customerPhone={orderComplete.customerPhone}
+          items={orderComplete.items}
+          totalPrice={orderComplete.totalPrice}
+          createdAt={orderComplete.createdAt}
           whatsappUrl={orderComplete.whatsappUrl}
           restaurantNumber={settings.whatsapp_number}
         />

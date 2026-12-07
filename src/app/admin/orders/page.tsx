@@ -189,6 +189,15 @@ export default function AdminOrders() {
                             <Star size={14} /> Request Review
                           </a>
                         )}
+                        {order.id && (
+                          <Link
+                            href={`/receipt/${order.id}`}
+                            target="_blank"
+                            className="h-9 px-3 bg-brand-dark hover:bg-stone-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+                          >
+                            <FileText size={14} /> Receipt
+                          </Link>
+                        )}
                         <button
                           onClick={() => setSelectedOrder(order)}
                           className="h-9 px-3 bg-[#ede5da] hover:bg-[#d4c9b8] text-[#7a6655] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
