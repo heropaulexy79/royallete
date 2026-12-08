@@ -91,3 +91,4 @@ export async function sendReceiptImageViaWhatsAppCloud({
     return { sent: false, error: 'Network error contacting Meta WhatsApp Cloud API' };
   }
 }
+
