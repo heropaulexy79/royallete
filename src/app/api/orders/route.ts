@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { APPROVED_CATALOGUE } from '@/data/approvedCatalogue';
 import { extractItemSize, formatOrderCode } from '@/lib/serverOrder';
+import { sendReceiptImageViaWhatsAppCloud } from '@/lib/whatsappCloud';
 import { OrderItem } from '@/types/schema';
 
 interface IncomingItem {
@@ -289,13 +290,28 @@ export async function POST(req: NextRequest) {
       process.env.NEXT_PUBLIC_SITE_URL ||
       req.nextUrl.origin ||
       'https://deskilz.vercel.app';
-    const receiptUrl = `${origin.replace(/\/$/, '')}/receipt/${orderId}`;
+    const baseOrigin = origin.replace(/\/$/, '');
+    const receiptUrl = `${baseOrigin}/receipt/${orderId}`;
+    const receiptImageUrl = `${baseOrigin}/api/receipt-image/${orderId}`;
+
+    // 4. Automatically push the branded PNG receipt image directly to Déskilz WhatsApp via Meta Cloud API (when configured)
+    const totalItemCount = verifiedItems.reduce((sum, i) => sum + i.quantity, 0);
+    const cloudResult = await sendReceiptImageViaWhatsAppCloud({
+      imageUrl: receiptImageUrl,
+      orderCode,
+      customerName,
+      customerPhone: phone,
+      totalPrice: verifiedTotalPrice,
+      itemCount: totalItemCount,
+    });
 
     return NextResponse.json({
       orderId,
       orderNumber,
       orderCode,
       receiptUrl,
+      receiptImageUrl,
+      whatsappCloudSent: cloudResult.sent,
       verifiedTotalPrice,
       items: verifiedItems,
       createdAt: nowIso,

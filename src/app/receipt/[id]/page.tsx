@@ -36,7 +36,7 @@ export async function generateMetadata({
     openGraph: {
       title: `🧾 Déskilz Receipt #${orderCode} — ₦${order.total_price.toLocaleString()}`,
       description: desc,
-      images: ['/image/deskilz-logo.png'],
+      images: [`/api/receipt-image/${id}`],
       type: 'website',
     },
   };

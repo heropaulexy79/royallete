@@ -53,6 +53,7 @@ function OrderConfirmed({
   totalPrice,
   createdAt,
   whatsappUrl,
+  whatsappCloudSent,
   restaurantNumber,
 }: {
   orderId: string;
@@ -64,6 +65,7 @@ function OrderConfirmed({
   totalPrice: number;
   createdAt?: string;
   whatsappUrl: string;
+  whatsappCloudSent?: boolean;
   restaurantNumber?: string;
 }) {
   const [showReviewForm, setShowReviewForm] = useState(false);
@@ -130,9 +132,13 @@ function OrderConfirmed({
       <div className="w-16 h-16 sm:w-20 sm:h-20 bg-[#25D366]/15 text-[#25D366] rounded-full flex items-center justify-center mx-auto mb-4 shadow-xl shadow-[#25D366]/10">
         <CheckCircle2 size={40} />
       </div>
-      <h2 className="text-2xl sm:text-3xl font-black text-brand-dark mb-1">Order Receipt Ready! 🎉</h2>
+      <h2 className="text-2xl sm:text-3xl font-black text-brand-dark mb-1">
+        {whatsappCloudSent ? 'Receipt Sent to WhatsApp! 🎉' : 'Order Receipt Ready! 🎉'}
+      </h2>
       <p className="text-xs sm:text-sm text-stone-500 mb-5 max-w-sm mx-auto">
-        Your server-verified receipt has been prepared for WhatsApp (+{restaurantNumber || RESTAURANT_WHATSAPP_NUMBER}). Tap below if WhatsApp didn&apos;t open automatically.
+        {whatsappCloudSent
+          ? `Your branded receipt image has been sent automatically to Déskilz Restaurant (+${restaurantNumber || RESTAURANT_WHATSAPP_NUMBER}).`
+          : `Your server-verified receipt has been prepared for WhatsApp (+${restaurantNumber || RESTAURANT_WHATSAPP_NUMBER}). Tap below if WhatsApp didn't open automatically.`}
       </p>
 
       {/* Branded Receipt with Actual Website Product Images + Share Image / Download PNG */}
@@ -288,6 +294,7 @@ export default function CartPage() {
     totalPrice: number;
     createdAt?: string;
     whatsappUrl: string;
+    whatsappCloudSent?: boolean;
   } | null>(null);
   const [allItems, setAllItems] = useState<FoodItem[]>([]);
   const [coPurchaseMap, setCoPurchaseMap] = useState<CoPurchaseMap>({});
@@ -406,6 +413,8 @@ export default function CartPage() {
         targetWhatsAppNumber
       );
 
+      const whatsappCloudSent = Boolean(data.whatsappCloudSent);
+
       clearCart();
       setOrderComplete({
         id: orderId,
@@ -417,21 +426,24 @@ export default function CartPage() {
         totalPrice: verifiedTotalPrice,
         createdAt,
         whatsappUrl,
+        whatsappCloudSent,
       });
 
-      // 3. Try sending the actual branded PNG receipt image directly via native share (WhatsApp on mobile)
-      const sharedImage = await shareReceiptImageNative({
-        orderCode: orderCode || formatOrderRef(orderNumber, orderId).replace('#', ''),
-        customerName,
-        phone: customerPhone,
-        items: verifiedItems,
-        totalPrice: verifiedTotalPrice,
-        createdAt,
-      });
+      // 3. If WhatsApp Cloud API already delivered the PNG receipt image automatically, no extra popup is needed.
+      // Otherwise, try native PNG image share on mobile or fall back to opening WhatsApp with the verified text receipt.
+      if (!whatsappCloudSent) {
+        const sharedImage = await shareReceiptImageNative({
+          orderCode: orderCode || formatOrderRef(orderNumber, orderId).replace('#', ''),
+          customerName,
+          phone: customerPhone,
+          items: verifiedItems,
+          totalPrice: verifiedTotalPrice,
+          createdAt,
+        });
 
-      // If device/browser doesn't support direct image file sharing (e.g. desktop), open WhatsApp with the full formatted text receipt
-      if (!sharedImage) {
-        window.open(whatsappUrl, '_blank');
+        if (!sharedImage) {
+          window.open(whatsappUrl, '_blank');
+        }
       }
     } catch (err) {
       console.error('Server order validation failed, falling back:', err);
@@ -477,6 +489,7 @@ export default function CartPage() {
           totalPrice={orderComplete.totalPrice}
           createdAt={orderComplete.createdAt}
           whatsappUrl={orderComplete.whatsappUrl}
+          whatsappCloudSent={orderComplete.whatsappCloudSent}
           restaurantNumber={settings.whatsapp_number}
         />
       </main>
